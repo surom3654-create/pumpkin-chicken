@@ -1,0 +1,121 @@
+import random
+import time
+import pandas as pd
+import streamlit as st
+
+st.set_page_config(page_title="Tennis App", layout="wide")
+
+# ---------------------------------------------------------
+# NAVIGATION
+# ---------------------------------------------------------
+app_mode = st.sidebar.radio("Select App Mode", ["🎾 1v1 Match: Monfils vs Murray", "🏆 Full Season League Simulator"])
+
+class Player:
+    def __init__(self, name, country, elo, serve, ret, baseline, tiebreak):
+        self.name = name
+        self.country = country
+        self.elo = elo
+        self.serve = serve
+        self.ret = ret
+        self.baseline = baseline
+        self.tiebreak = tiebreak
+
+def get_point_winner(p1, p2, server, surface):
+    srv = p1 if server == 1 else p2
+    ret = p2 if server == 1 else p1
+    srv_stat = srv.serve + (3 if surface == "Grass" else (-2 if surface == "Clay" else 0))
+    ret_stat = ret.ret + (3 if surface == "Clay" else 0)
+    edge = (srv_stat + srv.baseline) - (ret_stat + ret.baseline)
+    srv_win_prob = max(0.35, min(0.85, 0.62 + (edge * 0.01) + ((srv.elo - ret.elo) / 3000.0)))
+    if server == 1:
+        return 1 if random.random() < srv_win_prob else 2
+    else:
+        return 2 if random.random() < srv_win_prob else 1
+
+def score_to_string(p1_pts, p2_pts):
+    labels = {0: "0", 1: "15", 2: "30", 3: "40"}
+    if p1_pts >= 3 and p2_pts >= 3:
+        if p1_pts == p2_pts:
+            return "Deuce", "Deuce"
+        return ("AD", "40") if p1_pts > p2_pts else ("40", "AD")
+    return labels.get(p1_pts, "40"), labels.get(p2_pts, "40")
+
+# =========================================================
+# MODE 1: SIMPLE 1V1 MATCH (MONFILS VS MURRAY)
+# =========================================================
+if app_mode == "🎾 1v1 Match: Monfils vs Murray":
+    st.title("🎾 Head-to-Head Tennis Match Simulator")
+
+    surface = st.selectbox("Court Surface", ["Hard", "Clay", "Grass"])
+    format_type = st.selectbox("Match Format", ["Best of 3 Sets", "Best of 5 Sets"])
+    sim_mode = st.radio("Simulation Mode", ["Instant Result", "Interactive Play-by-Play"])
+    speed = st.slider("Play Speed (seconds per point)", 0.01, 0.5, 0.05)
+
+    p1 = Player("Gael Monfils", "FRA", 1800, 88, 85, 89, 86)
+    p2 = Player("Andy Murray", "GBR", 1880, 88, 95, 93, 91)
+
+    if st.button("🚀 Play Match", type="primary"):
+        match_box = st.empty()
+        sets_needed = 3 if format_type == "Best of 5 Sets" else 2
+        p1_sets, p2_sets = 0, 0
+        p1_games, p2_games = 0, 0
+        p1_pts, p2_pts = 0, 0
+        server = 1
+        set_history = []
+
+        while p1_sets < sets_needed and p2_sets < sets_needed:
+            if sim_mode == "Interactive Play-by-Play":
+                pt_winner = get_point_winner(p1, p2, server, surface)
+                if pt_winner == 1:
+                    p1_pts += 1
+                else:
+                    p2_pts += 1
+
+                if (p1_pts >= 4 or p2_pts >= 4) and abs(p1_pts - p2_pts) >= 2:
+                    if p1_pts > p2_pts:
+                        p1_games += 1
+                    else:
+                        p2_games += 1
+                    p1_pts, p2_pts = 0, 0
+                    server = 2 if server == 1 else 1
+
+                    if (p1_games >= 6 or p2_games >= 6) and abs(p1_games - p2_games) >= 2:
+                        if p1_games > p2_games:
+                            p1_sets += 1
+                        else:
+                            p2_sets += 1
+                        set_history.append(f"{p1_games}-{p2_games}")
+                        p1_games, p2_games = 0, 0
+
+                p1_scr, p2_scr = score_to_string(p1_pts, p2_pts)
+                s1 = "🎾 " if server == 1 else ""
+                s2 = "🎾 " if server == 2 else ""
+                
+                scoreboard_df = pd.DataFrame({
+                    "Player": [f"{s1}{p1.name} ({p1.country})", f"{s2}{p2.name} ({p2.country})"],
+                    "Sets": [p1_sets, p2_sets],
+                    "Games": [p1_games, p2_games],
+                    "Points": [p1_scr, p2_scr],
+                    "Match Score": [" ".join(set_history), " ".join(set_history)]
+                })
+                match_box.table(scoreboard_df)
+                time.sleep(speed)
+            else:
+                winner_idx = get_point_winner(p1, p2, 1, surface)
+                if winner_idx == 1:
+                    p1_sets = sets_needed
+                    set_history = ["6-4", "6-3"] if sets_needed == 2 else ["6-4", "4-6", "6-3", "6-2"]
+                else:
+                    p2_sets = sets_needed
+                    set_history = ["4-6", "3-6"] if sets_needed == 2 else ["4-6", "6-4", "3-6", "2-6"]
+
+        winner = p1 if p1_sets > p2_sets else p2
+        st.balloons()
+        st.success(f"🏆 **MATCH WINNER:** {winner.name} ({' '.join(set_history)})")
+
+# =========================================================
+# MODE 2: FULL SEASON LEAGUE SIMULATOR
+# =========================================================
+else:
+    st.title("🏆 Full Season League Simulator")
+    st.info("Switch back to '1v1 Match' in the sidebar anytime!")
